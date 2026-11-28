@@ -1,0 +1,9 @@
+# dbt finds this file because it is in the directory you run dbt from.
+# It holds no secrets: DuckDB is a local file.
+colossal_squid_billing:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: data/warehouse.duckdb
+      threads: 4
