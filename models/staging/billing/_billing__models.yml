@@ -1,0 +1,200 @@
+version: 2
+
+models:
+  - name: stg_billing__customers
+    description: >
+      One row per customer. Contains personal data (first_name, last_name,
+      email): keep it in staging and do not carry it into marts.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: email
+        data_tests: [not_null]
+
+  - name: stg_billing__accounts
+    description: >
+      One row per account. A customer can hold several accounts. closed_date
+      is exclusive (first day no longer supplied) and null while open.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_billing__customers')
+                field: customer_id
+      - name: account_number
+        data_tests: [unique, not_null]
+      - name: fuel_mix
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [dual_fuel, electricity_only]
+      - name: payment_method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [direct_debit, pay_on_receipt]
+
+  - name: stg_billing__tariffs
+    description: One row per tariff (product x fuel).
+    columns:
+      - name: tariff_code
+        data_tests: [unique, not_null]
+      - name: fuel_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [electricity, gas]
+      - name: tariff_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [fixed, variable]
+
+  - name: stg_billing__tariff_rates
+    description: >
+      One row per tariff x region x rate period. A rate applies over
+      [valid_from, valid_to); a null valid_to is open-ended or not yet known.
+    columns:
+      - name: tariff_rate_id
+        description: Surrogate key over tariff_code, region_code and valid_from.
+        data_tests: [unique, not_null]
+      - name: tariff_code
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_billing__tariffs')
+                field: tariff_code
+
+  - name: stg_billing__agreements
+    description: >
+      One row per account x fuel x tariff agreement, applying over
+      [valid_from, valid_to). Known issue: about 1% overlap the next agreement,
+      so date-range joins to this model can fan out.
+    columns:
+      - name: agreement_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_billing__accounts')
+                field: account_id
+      - name: tariff_code
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_billing__tariffs')
+                field: tariff_code
+
+  - name: stg_billing__bills
+    description: >
+      One row per bill (account x monthly billing period). total_pence =
+      net_pence + vat_pence. At scale: append-only, so build incrementally on
+      _loaded_at; partition by issued_at date and cluster by account_id.
+    columns:
+      - name: bill_id
+        data_tests: [unique, not_null]
+      - name: bill_number
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_billing__accounts')
+                field: account_id
+
+  - name: stg_billing__bill_lines
+    description: >
+      One row per bill x fuel x tariff period within the bill. A tariff change
+      mid-month splits a fuel into two lines. net_pence excludes VAT. At scale:
+      append-only, so build incrementally on _loaded_at; cluster by bill_id.
+    columns:
+      - name: bill_line_id
+        data_tests: [unique, not_null]
+      - name: bill_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_billing__bills')
+                field: bill_id
+      - name: line_start_date
+        description: First day this line covers (inclusive), within the bill's billing period.
+      - name: line_end_date
+        description: Last day this line covers (inclusive), within the bill's billing period.
+      - name: billed_days
+        description: >
+          Days this line covers: days in the billing period that the account was on
+          this tariff for this fuel. A whole month unless the tariff changed or the
+          account opened or closed that month. standing_charge_pence =
+          ROUND(billed_days x standing_charge_p_per_day).
+      - name: tariff_code
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_billing__tariffs')
+                field: tariff_code
+
+  - name: stg_billing__payments
+    description: >
+      One row per payment status change (payment_id x status x updated_at), with
+      re-delivered duplicates removed. payment_id repeats: a direct debit has a
+      'pending' row, then a 'succeeded' or 'failed' row. Order by updated_at to
+      find the latest status. Incremental and append-only: each run reads rows
+      landed in the last 7 days (var payments_lookback_days) and adds only status
+      changes not already in the table, so re-runs add nothing. At scale:
+      partition by updated_at date and cluster by account_id.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [payment_id, status, updated_at]
+    columns:
+      - name: payment_id
+        data_tests: [not_null]
+      - name: updated_at
+        data_tests: [not_null]
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_billing__accounts')
+                field: account_id
+      - name: bill_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_billing__bills')
+                field: bill_id
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [pending, succeeded, failed]
+      - name: payment_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [payment, refund]
+      - name: payment_method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [direct_debit, card, bank_transfer]
+      - name: amount_pence
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: false
