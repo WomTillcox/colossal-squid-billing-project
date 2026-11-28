@@ -13,6 +13,11 @@ clean-targets:
   - target
   - dbt_packages
 
+data_tests:
+  # Save the rows behind every failing or warning test to the
+  # main_dbt_test__audit schema, so they can be investigated.
+  +store_failures: true
+
 vars:
   # dim_date runs from a fixed start, well before any data, to the end of the
   # year dim_date_years_ahead from now, recalculated on every build. Neither

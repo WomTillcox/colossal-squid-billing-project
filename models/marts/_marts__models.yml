@@ -97,7 +97,6 @@ models:
                 min_value: 1
               config:
                 error_if: ">10"
-                store_failures: true
       - name: number_of_open_accounts
         description: >
           Accounts not closed as of the build date. Same rule as
@@ -126,14 +125,12 @@ models:
           - not_null:
               config:
                 error_if: ">10"
-                store_failures: true
           - relationships:
               arguments:
                 to: ref('dim_customer')
                 field: customer_id
               config:
                 error_if: ">10"
-                store_failures: true
       - name: account_number
         description: Customer-facing account reference, e.g. 'A-9E3779B1'. Unique.
         data_type: varchar
