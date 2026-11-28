@@ -8,11 +8,15 @@ sources:
       directly, so there is no load step. Conventions are in the script's
       docstring: bills are in integer pence, payments in decimal pounds;
       agreement and rate validity is [valid_from, valid_to); billing periods
-      are inclusive; timestamps are UTC.
+      are inclusive; timestamps are UTC. Every column is read as text
+      (all_varchar), so DuckDB never guesses types: staging casts each column
+      and fails loudly if a value does not fit. CSVs carry no types; in
+      production the source would already be typed (a Postgres table or a
+      Delta schema), and the staging casts stand in for that schema.
     config:
       meta:
-        external_location: "read_csv('data/raw/{name}.csv', header = true)"
-      loaded_at_field: _loaded_at
+        external_location: "read_csv('data/raw/{name}.csv', header = true, all_varchar = true)"
+      loaded_at_field: "CAST(_loaded_at AS TIMESTAMP)"
     tables:
       - name: raw_customers
         description: Snapshot. One row per customer. A customer can hold several accounts.

@@ -24,3 +24,5 @@ dbt build                             # builds models and runs tests in DuckDB (
 ```
 
 The generated data isn't committed: the script produces the same data for the same `--seed` and `--as-of`. Run `python scripts/generate_data.py --help` for options.
+
+`stg_billing__payments` is incremental: it only adds rows. If you regenerate data for an earlier `--as-of` date than the one you last built with, run `dbt build --full-refresh`. Otherwise payments after that date stay in the table.
