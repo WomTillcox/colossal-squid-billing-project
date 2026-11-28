@@ -12,7 +12,18 @@ A dbt Core project on DuckDB modelling synthetic UK energy billing, debt and pay
 .\.venv\Scripts\dbt.exe source freshness
 ```
 
-Run `dbt build` on whatever you changed, and confirm it passes before saying the work is done.
+Run `dbt build` on whatever you changed, and confirm it passes. Then complete the verification below before saying the work is done.
+
+## Verification (required for every change)
+
+A first passing build is not enough. Once it passes, re-examine and retest everything that changed:
+
+1. **Re-read every changed file line by line**, against this file's conventions. Check logic, edge cases (nulls, ties, open-ended date ranges, empty inputs), that comments and descriptions match the code, and portability to Postgres and Databricks (e.g. integer division).
+2. **Rebuild the whole project from scratch** with `dbt build --full-refresh`.
+3. **Rebuild on other datasets:** clean data (`--clean`, no injected issues) and an early snapshot (e.g. `--as-of 2024-06-30`, little history). Restore the normal dataset afterwards.
+4. **Prove each new test catches what it is for.** Run it where it should fail, e.g. against the upstream model or with a lowered threshold, confirm it fails, then revert the temporary change.
+5. **For incremental models**, load day by day and compare with a full rebuild: row count and checksum must match.
+6. **Report** what was checked and every problem found, including ones already fixed.
 
 ## Layers
 
