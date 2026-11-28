@@ -1,0 +1,63 @@
+version: 2
+
+models:
+  - name: int_agreements__resolved
+    description: >
+      One row per account x fuel x tariff agreement, with overlaps resolved:
+      where an agreement runs past the start of the next one for the same
+      account and fuel, it ends on the day the next one starts (the later
+      agreement wins). About 1% are trimmed. After this, each account and fuel
+      has exactly one agreement on any date, so date-range joins can't fan out.
+      At scale: the window function covers each account's history, which is
+      small per account; partition by account_id.
+    data_tests:
+      # Exactly one agreement per account and fuel on any date: no overlaps,
+      # and no gaps between consecutive agreements.
+      - dbt_utils.mutually_exclusive_ranges:
+          arguments:
+            lower_bound_column: valid_from
+            upper_bound_column: "COALESCE(valid_to, DATE '9999-12-31')"
+            partition_by: account_id, fuel_type
+            gaps: not_allowed
+    columns:
+      - name: agreement_id
+        description: The billing platform's agreement ID. Primary key.
+        data_tests: [unique, not_null]
+      - name: account_id
+        description: The account the agreement belongs to.
+        data_tests: [not_null]
+      - name: tariff_code
+        description: The tariff the account is on for this fuel during the agreement.
+        data_tests: [not_null]
+      - name: fuel_type
+        description: "'electricity' or 'gas'."
+      - name: is_trimmed
+        description: >
+          True if the source agreement overlapped the next one and its end date
+          was moved back to the next agreement's start.
+        data_tests:
+          # Keep the known issue visible: warn on every trimmed agreement and
+          # save the list. tests/assert_agreement_trims_below_5_percent.sql
+          # fails the build if the rate jumps.
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "= FALSE"  # applied to this column: is_trimmed = FALSE
+              config:
+                severity: warn
+      - name: valid_from
+        description: First day the agreement applies.
+      - name: valid_to
+        description: >
+          Day the agreement stops applying (exclusive), after resolving
+          overlaps. Null if open-ended or not yet known.
+      - name: source_valid_to
+        description: The end date as the source sent it, before resolving overlaps.
+      - name: created_at
+        description: When the agreement was created in the billing platform (UTC).
+      - name: updated_at
+        description: When the agreement last changed (UTC), e.g. when its end date became known.
+      - name: days_trimmed
+        description: >
+          Days removed from the end of the agreement to resolve an overlap. 0 if
+          not trimmed; null if the source agreement was open-ended and was ended
+          by the next one.
