@@ -13,6 +13,13 @@ clean-targets:
   - target
   - dbt_packages
 
+vars:
+  # dim_date runs from a fixed start, well before any data, to the end of the
+  # year dim_date_years_ahead from now, recalculated on every build. Neither
+  # needs manual adjustment.
+  dim_date_start: "2020-01-01"
+  dim_date_years_ahead: 10
+
 models:
   colossal_squid_billing:
     staging:

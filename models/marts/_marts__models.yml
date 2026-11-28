@@ -1,0 +1,216 @@
+version: 2
+
+# Marts have enforced contracts: every column's type is declared here, and the
+# build fails if a model's output doesn't match. Every column is described,
+# because dbt docs, the semantic layer and AI agents (via the dbt MCP server)
+# rely on these descriptions to choose and interpret columns.
+
+models:
+  - name: dim_date
+    description: >
+      One row per calendar day, from var dim_date_start (2020-01-01) to 31
+      December, var dim_date_years_ahead (10) years from the build date. Weeks
+      start on Monday. Join any date column to calendar_date for calendar
+      attributes, or start from this table so days with no activity still appear.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: calendar_date
+        description: The calendar day. Primary key.
+        data_type: date
+        data_tests: [unique, not_null]
+      - name: calendar_year
+        description: Calendar year, e.g. 2026.
+        data_type: integer
+      - name: calendar_quarter
+        description: Calendar quarter, 1 (Jan-Mar) to 4 (Oct-Dec).
+        data_type: integer
+      - name: calendar_month
+        description: Month number, 1 (January) to 12 (December).
+        data_type: integer
+      - name: month_name
+        description: Full month name, e.g. 'January'.
+        data_type: varchar
+      - name: day_of_month
+        description: Day of the month, 1 to 31.
+        data_type: integer
+      - name: day_of_week
+        description: ISO day of week, 1 = Monday to 7 = Sunday.
+        data_type: integer
+      - name: day_name
+        description: Full day name, e.g. 'Monday'.
+        data_type: varchar
+      - name: is_weekend
+        description: True on Saturdays and Sundays.
+        data_type: boolean
+      - name: week_start_date
+        description: The Monday that starts this day's week.
+        data_type: date
+      - name: month_start_date
+        description: First day of this day's month.
+        data_type: date
+      - name: month_end_date
+        description: Last day of this day's month.
+        data_type: date
+      - name: quarter_start_date
+        description: First day of this day's calendar quarter.
+        data_type: date
+
+  - name: dim_customer
+    description: >
+      One row per customer: the person or household who holds one or more
+      supply accounts. Holds no personal data: names and email stay in
+      stg_billing__customers. Use for customer-level questions, e.g. customers
+      on the Priority Services Register, or customers with several accounts.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: customer_id
+        description: The billing platform's customer ID. Primary key.
+        data_type: bigint
+        data_tests: [unique, not_null]
+      - name: is_priority_services_register
+        description: >
+          True if the customer is on the Priority Services Register (vulnerable
+          customer, e.g. elderly, disabled or medically dependent on power).
+          Regulation limits how their debt can be collected.
+        data_type: boolean
+      - name: is_marketing_opted_in
+        description: True if the customer has agreed to receive marketing.
+        data_type: boolean
+      - name: first_opened_date
+        description: Supply start date of the customer's earliest account.
+        data_type: date
+      - name: created_at
+        description: When the customer record was created (UTC), usually before supply starts.
+        data_type: timestamp
+      - name: number_of_accounts
+        description: >
+          Accounts the customer has ever held, open or closed. More than one
+          usually means they moved home, or supply two properties at once.
+        data_type: bigint
+        data_tests:
+          # A customer with no accounts is possible (signed up before an account
+          # exists), so warn and save the rows; fail only if many appear at once.
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+              config:
+                error_if: ">10"
+                store_failures: true
+      - name: number_of_open_accounts
+        description: >
+          Accounts not closed as of the build date. Same rule as
+          dim_account.is_closed.
+        data_type: bigint
+
+  - name: dim_account
+    description: >
+      One row per supply account: one property supplied with electricity, or
+      electricity and gas, for one customer. Billing, payments and debt all
+      happen at account level.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: account_id
+        description: The billing platform's account ID. Primary key.
+        data_type: bigint
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: The customer who holds the account. Joins to dim_customer.
+        data_type: bigint
+        data_tests:
+          # An orphaned account hides customer details such as the Priority
+          # Services flag. Warn and save the rows so they get fixed; fail if more
+          # than 10 appear at once, which suggests a broken source rather than a slip.
+          - not_null:
+              config:
+                error_if: ">10"
+                store_failures: true
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_id
+              config:
+                error_if: ">10"
+                store_failures: true
+      - name: account_number
+        description: Customer-facing account reference, e.g. 'A-9E3779B1'. Unique.
+        data_type: varchar
+        data_tests: [unique, not_null]
+      - name: region_code
+        description: >
+          GB electricity distribution region (GSP group), 'A' to 'P'. Prices
+          differ by region because network costs differ.
+        data_type: varchar
+      - name: fuel_mix
+        description: "'dual_fuel' (electricity and gas) or 'electricity_only'."
+        data_type: varchar
+      - name: payment_method
+        description: >
+          How the customer pays: 'direct_debit' (fixed monthly collections,
+          reviewed yearly) or 'pay_on_receipt' (pays each bill after it is issued).
+        data_type: varchar
+      - name: property_type
+        description: "'flat', 'terraced', 'semi_detached' or 'detached'. Larger properties use more energy."
+        data_type: varchar
+      - name: is_closed
+        description: >
+          True if supply has ended (closed_date on or before the build date):
+          the customer moved out or switched supplier.
+        data_type: boolean
+      - name: opened_date
+        description: First day of supply.
+        data_type: date
+      - name: closed_date
+        description: >
+          First day no longer supplied (exclusive), so the last supplied day is
+          the day before. Null while the account is open.
+        data_type: date
+      - name: created_at
+        description: When the account record was created (UTC), usually 1-4 weeks before supply starts.
+        data_type: timestamp
+      - name: updated_at
+        description: When the account record last changed (UTC), e.g. when a closure was recorded.
+        data_type: timestamp
+
+  - name: dim_tariff
+    description: >
+      One row per tariff (product x fuel). A variable tariff keeps its code
+      while its price changes each quarter; each version of a fixed tariff has
+      its own code and a locked price. Prices also vary by region, so they live
+      on the bill lines, not here.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: tariff_code
+        description: >
+          Tariff identifier: fuel prefix ('E' electricity, 'G' gas) plus product
+          code, e.g. 'E-FIX12-2024H1'. Primary key.
+        data_type: varchar
+        data_tests: [unique, not_null]
+      - name: product_code
+        description: >
+          Product shared by the electricity and gas tariffs, e.g. 'VAR' or
+          'FIX12-2024H1' (12-month fixed, launched in the first half of 2024).
+        data_type: varchar
+      - name: product_name
+        description: Customer-facing product name, e.g. 'Fixed 12 Month (Jan 2024)'.
+        data_type: varchar
+      - name: fuel_type
+        description: "'electricity' or 'gas'."
+        data_type: varchar
+      - name: tariff_type
+        description: >
+          'fixed' (price locked for the contract) or 'variable' (repriced each
+          quarter, in line with the price cap).
+        data_type: varchar
+      - name: contract_months
+        description: Fixed contract length, 12 or 24 months. Null for the variable tariff.
+        data_type: integer
+      - name: available_from
+        description: First day the tariff was on sale to new customers.
+        data_type: date
+      - name: available_to
+        description: Day the tariff came off sale (exclusive). Null if still on sale.
+        data_type: date
