@@ -17,5 +17,7 @@ models:
   colossal_squid_billing:
     staging:
       +materialized: view
+    intermediate:
+      +materialized: view
     marts:
       +materialized: table
