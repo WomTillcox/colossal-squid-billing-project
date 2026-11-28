@@ -1,6 +1,6 @@
 # colossal-squid-billing-project
 ## Overview
-This is a dbt project to demonstrate dbt, Circle CI, and agentic AI skills.
+This is a dbt project to demonstrate dbt, CI (GitHub Actions), and agentic AI skills.
 #### Goals
 1. Create a synthetic dataset using python
 2. Create a model based on two fact tables and three dimensional tables. Stg first, then mart. 
