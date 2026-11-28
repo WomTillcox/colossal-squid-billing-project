@@ -19,7 +19,7 @@ Run `dbt build` on whatever you changed, and confirm it passes before saying the
 | Layer | Folder | Materialisation | Purpose |
 |---|---|---|---|
 | Sources | `models/staging/billing/_billing__sources.yml` | n/a | Raw CSVs in `data/raw/`, read directly by dbt-duckdb |
-| Staging | `models/staging/billing/` | view | One model per source table: rename, cast, clean. No joins, no business logic. |
+| Staging | `models/staging/billing/` | view; incremental where the work is heavy (`stg_billing__payments`) | One model per source table: rename, cast, clean. No joins, no business logic. |
 | Intermediate | `models/intermediate/` | view | Joins and reshaping that more than one mart needs, or that would make a mart hard to read |
 | Marts | `models/marts/` | table | Facts and dimensions for analysis |
 
@@ -37,9 +37,22 @@ Staging may remove re-delivered duplicate rows but must not change the table's g
   - money: integer pence with a `_pence` suffix
   - other quantities carry their unit, e.g. `consumption_kwh` or `unit_rate_p_per_kwh`
 
+## Performance at scale
+
+The project runs on a laptop in DuckDB, but it models a large supplier's billing and payments: assume billions of payment rows and millions of accounts, on a warehouse such as Databricks. Performance at scale is an important consideration in every design.
+
+- When proposing a design, say how it behaves at production scale. If a choice only works because the data is small, flag it, and say what you would do at scale.
+- Do expensive work once and store the result. Don't repeat heavy transforms (type conversion, deduplication, window functions over full history) in views that many models read. Large, append-only facts should be incremental.
+- Keep window functions and deduplication bounded. At scale, process only new rows plus a lookback window wide enough for late-arriving data.
+- Filter early, and select only the columns you need after the import CTEs. Columnar engines skip unread columns, but not after a `SELECT *` has been carried through every CTE.
+- Join on integer or date keys where possible, and never introduce a join that can fan out.
+- Note the partitioning or clustering a large table would need, for example by date and `account_id`, even where DuckDB doesn't need it.
+- Don't hash a surrogate key just to give a uniqueness test one column. Test the compound key with `dbt_utils.unique_combination_of_columns`, and add a key only when something joins to it.
+- Known shortcuts at this size: sources read as text and most staging built as views, both of which re-run on every read; full daily snapshot extracts instead of change data capture (CDC); and tests that scan whole tables, which at scale would be limited to recent data with a `where` filter on `_loaded_at`.
+
 ## Money
 
-All money in staging and the marts is **integer pence**, suffixed `_pence`. Convert raw payments (`amount_gbp`, a DOUBLE) with `CAST(ROUND(amount_gbp * 100) AS BIGINT)` in staging. Never sum floating-point pounds. Divide by 100 only for presentation.
+All money in staging and the marts is **integer pence**, suffixed `_pence`. Sources are read as text (`all_varchar`), so convert raw payments with `CAST(CAST(amount_gbp AS DECIMAL(12, 2)) * 100 AS BIGINT)` in staging. Never use DOUBLE for money. Rates (`unit_rate_p_per_kwh`, `standing_charge_p_per_day`) are prices, not amounts: keep them `DECIMAL(8, 2)`, and round to whole pence once per bill line. Divide by 100 only for presentation.
 
 ## Keys
 
