@@ -10,7 +10,9 @@ sources:
       agreement and rate validity is [valid_from, valid_to); billing periods
       are inclusive; timestamps are UTC. Every column is read as text
       (all_varchar), so DuckDB never guesses types: staging casts each column
-      and fails loudly if a value does not fit.
+      and fails loudly if a value does not fit. CSVs carry no types; in
+      production the source would already be typed (a Postgres table or a
+      Delta schema), and the staging casts stand in for that schema.
     config:
       meta:
         external_location: "read_csv('data/raw/{name}.csv', header = true, all_varchar = true)"
