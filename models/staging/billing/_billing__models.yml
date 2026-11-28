@@ -191,6 +191,16 @@ models:
           - accepted_values:
               arguments:
                 values: [direct_debit, card, bank_transfer]
+      - name: currency
+        description: >
+          Always GBP: the project models a single UK client by design. Any other
+          currency means that assumption has broken, so the test fails the build
+          (default severity: error) rather than let other currencies be summed as pence.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [GBP]
       - name: amount_pence
         data_tests:
           - not_null
