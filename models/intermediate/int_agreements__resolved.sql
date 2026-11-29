@@ -37,6 +37,7 @@ final AS (
 
         -- attributes
         fuel_type,
+        next_valid_from IS NOT NULL AS has_next_agreement,
         resolved_valid_to IS DISTINCT FROM valid_to AS is_trimmed,
 
         -- dates and timestamps: applies over [valid_from, valid_to)

@@ -20,11 +20,17 @@ models:
         data_tests: [unique, not_null]
       - name: customer_id
         data_tests:
-          - not_null
+          # Warn, don't fail: an error here would skip dim_account and dim_customer,
+          # so their orphan checks (warn per row, fail above 0.5%) would never run.
+          - not_null:
+              config:
+                severity: warn
           - relationships:
               arguments:
                 to: ref('stg_billing__customers')
                 field: customer_id
+              config:
+                severity: warn
       - name: account_number
         data_tests: [unique, not_null]
       - name: fuel_mix
