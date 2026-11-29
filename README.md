@@ -1,6 +1,12 @@
 # colossal-squid-billing-project
 ## Overview
 This is a dbt project to demonstrate dbt, CI (GitHub Actions), and agentic AI skills.
+
+### Status
+- **Done:** synthetic data generator, staging models, dimensions (date, customer, account, tariff), custom data quality test
+- **In progress:** fact tables (`fct_bills`, `fct_payments`)
+- **Next:** fan-out test, ERD, GitHub Actions CI
+
 #### Goals
 1. Create a synthetic dataset using python
 2. Create a model based on two fact tables and three dimensional tables. Stg first, then mart. 
