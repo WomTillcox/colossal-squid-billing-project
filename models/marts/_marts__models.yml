@@ -64,6 +64,14 @@ models:
       on the Priority Services Register, or customers with several accounts.
     config:
       contract: {enforced: true}
+    data_tests:
+      # Fail the build if more than 0.5% of customers have no accounts: a few is a
+      # timing quirk, many suggests a broken source.
+      - share_of_rows_below:
+          name: dim_customer_without_accounts_share_below_0_5_pct
+          arguments:
+            condition: model_rows.number_of_accounts = 0
+            max_share: 0.005
     columns:
       - name: customer_id
         description: The billing platform's customer ID. Primary key.
@@ -91,12 +99,12 @@ models:
         data_type: bigint
         data_tests:
           # A customer with no accounts is possible (signed up before an account
-          # exists), so warn and save the rows; fail only if many appear at once.
+          # exists), so warn on each one, with the rows saved for investigation.
           - dbt_utils.accepted_range:
               arguments:
                 min_value: 1
               config:
-                error_if: ">10"
+                severity: warn
       - name: number_of_open_accounts
         description: >
           Accounts not closed as of the build date. Same rule as
@@ -110,6 +118,19 @@ models:
       happen at account level.
     config:
       contract: {enforced: true}
+    data_tests:
+      # Fail the build if more than 0.5% of accounts have no valid customer: a few
+      # is a data-entry slip, many suggests a broken source extract or join.
+      - share_of_rows_below:
+          name: dim_account_orphaned_share_below_0_5_pct
+          arguments:
+            condition: >-
+              model_rows.customer_id IS NULL
+              OR NOT EXISTS (
+                  SELECT 1 FROM {{ ref('dim_customer') }} AS customers
+                  WHERE customers.customer_id = model_rows.customer_id
+              )
+            max_share: 0.005
     columns:
       - name: account_id
         description: The billing platform's account ID. Primary key.
@@ -120,17 +141,17 @@ models:
         data_type: bigint
         data_tests:
           # An orphaned account hides customer details such as the Priority
-          # Services flag. Warn and save the rows so they get fixed; fail if more
-          # than 10 appear at once, which suggests a broken source rather than a slip.
+          # Services flag. Warn on each one, with the rows saved so they get fixed.
+          # The share_of_rows_below test above fails the build if many appear.
           - not_null:
               config:
-                error_if: ">10"
+                severity: warn
           - relationships:
               arguments:
                 to: ref('dim_customer')
                 field: customer_id
               config:
-                error_if: ">10"
+                severity: warn
       - name: account_number
         description: Customer-facing account reference, e.g. 'A-9E3779B1'. Unique.
         data_type: varchar

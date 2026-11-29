@@ -19,6 +19,15 @@ models:
             upper_bound_column: "COALESCE(valid_to, DATE '9999-12-31')"
             partition_by: account_id, fuel_type
             gaps: not_allowed
+      # A few trims are a known source issue (about 1%). Fail the build if more
+      # than 5% of agreements that have a successor need trimming: that suggests
+      # the source has broken.
+      - share_of_rows_below:
+          name: int_agreements__resolved_trimmed_share_below_5_pct
+          arguments:
+            condition: model_rows.is_trimmed
+            max_share: 0.05
+            scope: model_rows.has_next_agreement
     columns:
       - name: agreement_id
         description: The billing platform's agreement ID. Primary key.
@@ -31,13 +40,15 @@ models:
         data_tests: [not_null]
       - name: fuel_type
         description: "'electricity' or 'gas'."
+      - name: has_next_agreement
+        description: True if another agreement follows this one for the same account and fuel.
       - name: is_trimmed
         description: >
           True if the source agreement overlapped the next one and its end date
           was moved back to the next agreement's start.
         data_tests:
-          # Keep the known issue visible: warn on every trimmed agreement and
-          # save the list. tests/assert_agreement_trims_below_5_percent.sql
+          # Keep the known issue visible: warn on every trimmed agreement, with
+          # the rows saved for investigation. The share_of_rows_below test above
           # fails the build if the rate jumps.
           - dbt_utils.expression_is_true:
               arguments:
